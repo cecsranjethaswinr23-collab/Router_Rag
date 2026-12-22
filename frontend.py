@@ -59,5 +59,10 @@ st.sidebar.markdown("""
 
 # 1. title
 st.title("Smart RAG")
-st.markdown(""" This RAG application recognizes the ...
+st.markdown(""" This RAG application recognizes the query and smartly answers the query based on its 
+context, in the local vector Databases it has vectors of informations about health insurance policies and 
+domestic/commercial vehicle insurance policies with the Tamilnadu traffic rules and violations with the 
+informations about fines for violations, also analyze if the query needs web search or it is simple conversations. 
+Simply it answers you like a personalized chatbot which answers you from the informations you have it in your database but 
+also talks to you like a person(this is the idea bejind the architecture) ...
 """)
