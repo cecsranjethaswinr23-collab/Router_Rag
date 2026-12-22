@@ -141,7 +141,6 @@ app = workflow.compile()
 # 6. Execution Test---------------------------------------------------------------------
 
 
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Query the Agentic Router RAG.")
     parser.add_argument("--query", "-q", type=str, required=True, help="Question to ask")
