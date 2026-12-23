@@ -19,10 +19,10 @@ class AgentState(TypedDict):
 
 class RoutingDecision(BaseModel):
     destination: Literal["db_insurance", "db_motor_laws", "web_search", "direct_chat"] = Field(...,
-                                                                                               description=("Route to 'db_insurance' for insurance policies, claims, or coverage. "
-                                                                                                            "Route to 'db_motor_laws' for legal sections, traffic violations, and acts. "
-                                                                                                            "Route to 'web_search' for live data like stock prices, gold rates, or recent news. "
-                                                                                                            "Route to 'direct_chat' for basic greetings or general conversation."
+                                                                                               description=("Route to 'db_insurance' for insurance policies, claims, or coverage of the companies like Star, United India, HDFC, Care. "
+                                                                                                            "Route to 'db_motor_laws' for legal sections, traffic violations, and vehicles do's and dont's. "
+                                                                                                            "Route to any 'web_searches' for live, dynamic data like stock prices, current gold rates, upcoming movies ,etc or recent news that are non-conversational queries and also anything thats not relevant to the motor laws and insurance policies and anything needing web searches. "
+                                                                                                            "Route to 'direct_chat' for basic greetings (e.g., 'how are you', how was the weather, will it rain today, and things that are simple coversational) or general conversational questions and simple general questions in day to day life humans would know, even though some query needs to be web searched but classify it and route it if it is simple conversation. "
         )
     )
 
@@ -62,9 +62,9 @@ def build_rag_app():
 
     def aggregator_node(state: AgentState) -> dict:
         if state["route"] == "direct_chat":
-            prompt = f"Respond conversationally to this user input: '{state['query']}'"
+            prompt = f"Respond conversationally like person to person to this user input: '{state['query']}'"
         else:
-            prompt = f"""Use the provided context to answer the user's query accurately possible. If the context does not contain the answer, say you don't have the enough information, and if.
+            prompt = f"""Use the provided context to answer the user's query accurately possible. If the context does not contain the answer, say you don't have the enough information, and if the information is not enough to give it as a response then say that the information you have is not enough.
 
 Context:
 {state['context']}
