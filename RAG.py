@@ -1,0 +1,110 @@
+import os
+from typing import Literal, TypedDict
+from pydantic import BaseModel, Field
+from duckduckgo_search import DDGS
+from langchain_community.vectorstores import FAISS
+from langchain_huggingface import HuggingFaceEmbeddings
+from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_core.messages import HumanMessage, SystemMessage
+from langgraph.graph import StateGraph, START, END
+
+class AgentState(TypedDict):
+    query: str
+    route: str
+    context: str
+    final_answer: str
+
+class RoutingDecision(BaseModel):
+    destination: Literal["db_insurance", "db_motor_laws", "web_search", "direct_chat"] = Field(
+        ...,
+        description=(
+            "Route to 'db_insurance' for insurance policies, claims, or coverage. "
+            "Route to 'db_motor_laws' for legal sections, traffic violations, and acts. "
+            "Route to 'web_search' for live data like stock prices, gold rates, or recent news. "
+            "Route to 'direct_chat' for basic greetings or general conversation."
+        )
+    )
+
+def build_rag_app():
+    """Loads embeddings, FAISS DBs, and compiles the LangGraph workflow once."""
+    hf_embeddings = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
+
+    # Load your local FAISS databases (allow_dangerous_deserialization=True is required by LangChain for local pickle files)
+    db_insurance = FAISS.load_local("faiss_insurance_db", hf_embeddings, allow_dangerous_deserialization=True)
+    db_motor_laws = FAISS.load_local("faiss_motor_laws_db", hf_embeddings, allow_dangerous_deserialization=True)
+
+    llm = ChatGoogleGenerativeAI(model="gemini-1.5-flash", temperature=0)
+    router_llm = llm.with_structured_output(RoutingDecision)
+
+    def router_node(state: AgentState) -> dict:
+        decision = router_llm.invoke([
+            SystemMessage(content="You are a smart routing agent. Classify the user query."),
+            HumanMessage(content=state["query"])
+        ])
+        return {"route": decision.destination}
+
+    def retrieve_insurance_node(state: AgentState) -> dict:
+        docs = db_insurance.similarity_search(state["query"], k=3)
+        context = "\n---\n".join([d.page_content for d in docs])
+        return {"context": context}
+
+    def retrieve_motor_laws_node(state: AgentState) -> dict:
+        docs = db_motor_laws.similarity_search(state["query"], k=3)
+        context = "\n---\n".join([d.page_content for d in docs])
+        return {"context": context}
+
+    def web_search_node(state: AgentState) -> dict:
+        results = DDGS().text(state["query"], max_results=3)
+        context = "\n---\n".join([f"{r['title']}: {r['body']}" for r in results])
+        return {"context": context}
+
+    def aggregator_node(state: AgentState) -> dict:
+        if state["route"] == "direct_chat":
+            prompt = f"Respond conversationally to this user input: '{state['query']}'"
+        else:
+            prompt = f"""Use the provided context to answer the user's query accurately.
+If the context does not contain the answer, say you don't know.
+
+Context:
+{state['context']}
+
+User Query: {state['query']}
+Answer:"""
+
+        response = llm.invoke(prompt)
+
+        # Safely extract plain text if Gemini returns a list of content blocks
+        if isinstance(response.content, list):
+            final_text = "".join(
+                part.get("text", "") if isinstance(part, dict) else str(part)
+                for part in response.content
+            )
+        else:
+            final_text = str(response.content)
+
+        return {"final_answer": final_text.strip()}
+
+    workflow = StateGraph(AgentState)
+    workflow.add_node("Router", router_node)
+    workflow.add_node("Retrieve_Insurance", retrieve_insurance_node)
+    workflow.add_node("Retrieve_Motor_Laws", retrieve_motor_laws_node)
+    workflow.add_node("Web_Search", web_search_node)
+    workflow.add_node("Aggregator", aggregator_node)
+
+    workflow.add_edge(START, "Router")
+    workflow.add_conditional_edges(
+        "Router",
+        lambda state: state["route"],
+        {
+            "db_insurance": "Retrieve_Insurance",
+            "db_motor_laws": "Retrieve_Motor_Laws",
+            "web_search": "Web_Search",
+            "direct_chat": "Aggregator"
+        }
+    )
+    workflow.add_edge("Retrieve_Insurance", "Aggregator")
+    workflow.add_edge("Retrieve_Motor_Laws", "Aggregator")
+    workflow.add_edge("Web_Search", "Aggregator")
+    workflow.add_edge("Aggregator", END)
+
+    return workflow.compile()
