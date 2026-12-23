@@ -1,4 +1,5 @@
 import os
+from dotenv import load_dotenv
 from typing import Literal, TypedDict
 from pydantic import BaseModel, Field
 from duckduckgo_search import DDGS
@@ -8,6 +9,8 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.graph import StateGraph, START, END
 
+load_dotenv()
+
 class AgentState(TypedDict):
     query: str
     route: str
@@ -15,30 +18,29 @@ class AgentState(TypedDict):
     final_answer: str
 
 class RoutingDecision(BaseModel):
-    destination: Literal["db_insurance", "db_motor_laws", "web_search", "direct_chat"] = Field(
-        ...,
-        description=(
-            "Route to 'db_insurance' for insurance policies, claims, or coverage. "
-            "Route to 'db_motor_laws' for legal sections, traffic violations, and acts. "
-            "Route to 'web_search' for live data like stock prices, gold rates, or recent news. "
-            "Route to 'direct_chat' for basic greetings or general conversation."
+    destination: Literal["db_insurance", "db_motor_laws", "web_search", "direct_chat"] = Field(...,
+                                                                                               description=("Route to 'db_insurance' for insurance policies, claims, or coverage. "
+                                                                                                            "Route to 'db_motor_laws' for legal sections, traffic violations, and acts. "
+                                                                                                            "Route to 'web_search' for live data like stock prices, gold rates, or recent news. "
+                                                                                                            "Route to 'direct_chat' for basic greetings or general conversation."
         )
     )
 
 def build_rag_app():
-    """Loads embeddings, FAISS DBs, and compiles the LangGraph workflow once."""
-    hf_embeddings = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
-
+    #Loads embeddings, FAISS DBs, and compiles the LangGraph workflow once
+    
     # Load your local FAISS databases (allow_dangerous_deserialization=True is required by LangChain for local pickle files)
-    db_insurance = FAISS.load_local("faiss_insurance_db", hf_embeddings, allow_dangerous_deserialization=True)
-    db_motor_laws = FAISS.load_local("faiss_motor_laws_db", hf_embeddings, allow_dangerous_deserialization=True)
+    hf_embeddings = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2") # loads Huggingface embedding
+    
+    db_insurance = FAISS.load_local("faiss_insurance_db", hf_embeddings, allow_dangerous_deserialization=True) # loads local insurance FAISS 
+    db_motor_laws = FAISS.load_local("faiss_motor_laws_db", hf_embeddings, allow_dangerous_deserialization=True) # loads local motor vehicles rules and fines FAISS
 
-    llm = ChatGoogleGenerativeAI(model="gemini-1.5-flash", temperature=0)
+    llm = ChatGoogleGenerativeAI(model="gemini-1.5-flash", temperature=0.2)
     router_llm = llm.with_structured_output(RoutingDecision)
 
     def router_node(state: AgentState) -> dict:
         decision = router_llm.invoke([
-            SystemMessage(content="You are a smart routing agent. Classify the user query."),
+            SystemMessage(content="You are a smart routing agent. Classify the user query based on the contents actually mentioned like a logical person. Some of the queries are simple conversational and some needs web searches and some are actually simple conversational but needs web searches, smartly route it."),
             HumanMessage(content=state["query"])
         ])
         return {"route": decision.destination}
@@ -62,8 +64,7 @@ def build_rag_app():
         if state["route"] == "direct_chat":
             prompt = f"Respond conversationally to this user input: '{state['query']}'"
         else:
-            prompt = f"""Use the provided context to answer the user's query accurately.
-If the context does not contain the answer, say you don't know.
+            prompt = f"""Use the provided context to answer the user's query accurately possible. If the context does not contain the answer, say you don't have the enough information, and if.
 
 Context:
 {state['context']}
